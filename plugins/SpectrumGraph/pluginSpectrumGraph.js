@@ -4122,6 +4122,21 @@ function initializeCanvasInteractions() {
     // Scaling factors and bounds
     let xScale, minFreq, freqRange, yScale;
 
+    // A button mistap or misclick shouldn't tune, with a wider margin for touchscreens
+    const touchPointer = window.matchMedia('(pointer: coarse)');
+    const BUTTON_TAP_MARGIN = 30;
+    const BUTTON_CLICK_MARGIN = 10;
+
+    function isNearGraphButtons(event) {
+        const margin = touchPointer.matches ? BUTTON_TAP_MARGIN : BUTTON_CLICK_MARGIN;
+        return [...document.querySelectorAll('#sdr-graph-button-container button')].some(button => {
+            const r = button.getBoundingClientRect();
+            return r.width > 0 &&
+                event.clientX >= r.left - margin && event.clientX <= r.right + margin &&
+                event.clientY >= r.top - margin && event.clientY <= r.bottom + margin;
+        });
+    }
+
     // Function to draw circle and tooltips
     function updateTooltip(event) {
         // Backdrop for not-yet-revealed frequencies is only meaningful when rescanning the same range
@@ -4140,7 +4155,7 @@ function initializeCanvasInteractions() {
         const logicalMouseX = mouseX + RIGHT_EDGE_SHIFT; // Undo the drawing shift to compare against unshifted graph coordinates
 
         // Hide tooltip in resize area
-        if (mouseY > rect.height - resizeEdge) {
+        if (mouseY > rect.height - resizeEdge || isNearGraphButtons(event)) {
             tooltip.style.visibility = 'hidden';
             return;
         }
@@ -4311,7 +4326,7 @@ function initializeCanvasInteractions() {
         const logicalMouseX = mouseX + RIGHT_EDGE_SHIFT; // Undo the drawing shift to compare against unshifted graph coordinates
 
         // Exclude bottom area from frequency selection
-        if (mouseY > rect.height - resizeEdge) return;
+        if (mouseY > rect.height - resizeEdge || isNearGraphButtons(event)) return;
 
         // Calculate frequency
         const rawFreq = minFreq + (logicalMouseX - xOffset) / xScale; // RIGHT_EDGE_SHIFT
