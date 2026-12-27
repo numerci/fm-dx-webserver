@@ -529,8 +529,8 @@ wss.on('connection', (ws, request) => {
             serverConfig.publicTuner = true;
         }
 
-        if (currentUsers === 0 && serverConfig.enableDefaultFreq === true && 
-            serverConfig.autoShutdown !== true && serverConfig.xdrd.wirelessConnection === true) {
+		if (currentUsers === 0 && serverConfig.enableDefaultFreq === true &&
+    		(serverConfig.autoShutdown !== true || !serverConfig.xdrd.wirelessConnection)) {
             setTimeout(function() {
                 if (currentUsers === 0) {
                     output.write('T' + Math.round(serverConfig.defaultFreq * 1000) + '\n');
