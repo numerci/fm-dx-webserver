@@ -12,7 +12,7 @@
   const CONFIG = {
 
     audio: {
-      reference: -13,      // dBFS (RMS) shown as 0 dB; lower value = longer bars
+      reference: -18,      // dBFS (RMS) shown as 0 dB; lower value = longer bars
       highPassCutoff: 40,  // Hz, only removes rumble
       attack: 15,          // ms, rise
       release: 120,        // ms, fall
