@@ -463,7 +463,7 @@ function initCanvas() {
             },
             scales: {
                 x: {
-                    type: "",
+                    type: "realtime",
                     ticks: { display: false },
                     border: { display: false },
                     grid: { display: false, borderWidth: 0, borderColor: "transparent" },
