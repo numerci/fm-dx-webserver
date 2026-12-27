@@ -2,56 +2,137 @@
 'use strict'
 const api = require('../../server/plugins_api')
 const helpers = require('../../server/helpers')
-const { logInfo } = require('../../server/console')
-const { Analyser, parse } = require('./analyser')
+const { logInfo, logError } = require('../../server/console')
+const { Analyser } = require('./analyser')
 
-const EVERY = 50    // ms between frames (20 a second, as in SI-webserver); about 23 kB/s on the serial link
+const EVERY = 50            // ms between frames (20 a second, as in SI-webserver): about 23 kB/s. A serial port at 115200 baud
+                            // carries half of that, and the tuner then sends as many frames as fit
+const RETRY = 5000          // ms between two commands sent because the tuner does not do what was asked
+const NO_FRAMES = 3000      // ms without a frame while somebody watches: the tuner was restarted, for instance
+const MPX_LINE_MAX = 40     // characters; a longer start of a line is not an MPX line
+const BACKLOG_MAX = 16384   // bytes waiting for a page: one on a slow connection skips frames instead of falling behind
+
+const now = () => performance.now()
 const watchers = new Set()
-let partial = ''
 
-const send = msg => {
-  const s = JSON.stringify(msg)
-  for (const ws of watchers) if (ws.readyState === ws.OPEN && ws.bufferedAmount < 16384) ws.send(s)
+// Sent as binary: fm-dx-webserver relays whatever any page writes to /data_plugins to all pages, always as text,
+// so a binary message can only come from here
+function send(msg) {
+  const data = Buffer.from(JSON.stringify(msg))
+  for (const ws of watchers) if (ws.readyState === ws.OPEN && ws.bufferedAmount < BACKLOG_MAX) ws.send(data)
 }
-const analyser = new Analyser(line => { const m = parse(line); if (m) send(m) })
-const tuner = on => api.sendPrivilegedCommand(on ? `U${EVERY}` : 'U0', true)
+const analyser = new Analyser(values => send({ type: 'mpx', ...values }))
 
-// MPX lines are taken out of the raw stream, before handleData: other plugins (Spectrum Graph) read
-// every U line as a scan result. Scan results contain '=', MPX lines do not. No core file is edited.
-const resolve = helpers.resolveDataBuffer
-helpers.resolveDataBuffer = function (data, wss, rdsWss) {
-  const lines = (partial + data.toString()).split('\n')
-  partial = lines.pop()
-  const rest = []
-  for (const raw of lines) {
-    const line = raw.trim()
-    if (line[0] === 'U' && !line.includes('=')) {
-      try { if (watchers.size && !/^U\d{1,4}$/.test(line)) analyser.line(line.slice(1)) }
-      catch (e) { logInfo('MPX plugin: ' + e.message) }
-      continue
-    }
-    if (line[0] === 'T') { analyser.reset(); send({ type: 'mpxReset' }) }
-    rest.push(raw)
-  }
-  if (rest.length) resolve(rest.join('\n') + '\n', wss, rdsWss)
+// ---- the tuner ----
+let commandAt = -Infinity, frameAt = -Infinity
+
+function command() {
+  commandAt = now()
+  api.sendPrivilegedCommand(watchers.size ? `U${EVERY}` : 'U0', true)
+    .catch(e => logError(`[MPX] Command not sent: ${e.message}`))
 }
 
-// a tuner left streaming by an earlier run is stopped
-setTimeout(() => { if (!watchers.size) tuner(false) }, 8000)
+// Called while the tuner is sending. Its state is not known for certain: it forgets the command when it is
+// restarted, and an earlier run of the server can have left it streaming
+function check(isFrame) {
+  const time = now()
+  const wrong = watchers.size ? !isFrame && time - frameAt > NO_FRAMES : isFrame
+  if (wrong && time - commandAt > RETRY) command()
+}
 
 function watch(ws, on) {
   const before = watchers.size
   if (on) watchers.add(ws); else watchers.delete(ws)
-  if (!!before !== !!watchers.size) { analyser.reset(); tuner(watchers.size > 0) }
+  if (!before === !watchers.size) return
+  analyser.reset()
+  frameAt = now()
+  command()
 }
 
-;(function attach() {
-  const pws = api.getPluginsWss()
-  if (!pws) return setTimeout(attach, 500)
-  pws.on('connection', ws => {
-    ws.on('message', raw => {
-      try { const m = JSON.parse(raw); if (m.type === 'mpxWatch') watch(ws, m.on === true) } catch (e) {}
-    })
-    ws.on('close', () => watch(ws, false))
+// ---- the data stream ----
+// MPX lines are taken out of the raw stream, before handleData: other plugins (Spectrum Graph) read every U line
+// as a scan result. Scan results contain '=', MPX lines do not. All the rest goes on at once, also unfinished
+// lines: Spectrum Graph draws a scan while it comes in.
+let held = ''               // start of a line that can still become an MPX line
+let passing = false         // the start of this line has gone on already
+
+function lineStarts(line) {
+  if (line[0] === 'T') { analyser.reset(); send({ type: 'mpxReset' }) }   // another station
+}
+
+function mpxLine(line) {
+  if (/^U\d{1,4}$/.test(line)) return                                    // the reply to the command
+  check(true)
+  if (!watchers.size) return
+  frameAt = now()
+  analyser.line(line.slice(1))
+}
+
+function withoutMpx(text) {
+  let rest = ''
+  const lines = (held + text).split('\n')
+  const unfinished = lines.pop()
+  held = ''
+  for (const line of lines) {
+    if (!passing && line[0] === 'U' && !line.includes('=')) { mpxLine(line.trim()); continue }
+    if (!passing) { lineStarts(line); check(false) }
+    passing = false
+    rest += line + '\n'
+  }
+  if (!unfinished) return rest
+  if (!passing && unfinished[0] === 'U' && !unfinished.includes('=') && unfinished.length <= MPX_LINE_MAX) { held = unfinished; return rest }
+  if (!passing) lineStarts(unfinished)
+  passing = true
+  return rest + unfinished
+}
+
+// Other plugins replace helpers.resolveDataBuffer too, before or after this one. Whatever the order, the MPX lines
+// have to be gone before any of them sees the data, so this one stays in front: it is what everybody reads, and what
+// is written goes on the chain behind it. A plugin of the chain that calls the function it replaced arrives here
+// again, one step further down.
+function hook() {
+  const chain = [helpers.resolveDataBuffer]
+  let depth = 0, lastError = ''
+  function resolveDataBuffer(data, ...args) {
+    if (!depth) {
+      try { data = withoutMpx(data.toString()) }
+      catch (e) {
+        if (e.message !== lastError) logError(`[MPX] ${e.stack}`)         // once: there can be hundreds of lines a second
+        lastError = e.message
+        analyser.reset()
+      }
+      if (!data.length) return
+    }
+    const next = chain[chain.length - 1 - depth]
+    depth++
+    try { return next.call(this, data, ...args) } finally { depth-- }
+  }
+  Object.defineProperty(helpers, 'resolveDataBuffer', {
+    configurable: true,
+    enumerable: true,
+    get: () => resolveDataBuffer,
+    set: f => { if (f !== resolveDataBuffer) chain.push(f); else if (chain.length > 1) chain.pop() }
   })
-})()
+}
+
+// ---- the pages ----
+const WATCH_MAX = 64        // bytes; other plugins send long messages here, which are not worth parsing
+function listen(ws) {
+  ws.on('message', raw => {
+    if (raw.length > WATCH_MAX) return
+    let msg
+    try { msg = JSON.parse(raw) } catch { return }
+    if (msg?.type === 'mpxWatch') watch(ws, msg.on === true)
+  })
+  ws.on('close', () => watch(ws, false))
+}
+
+const pluginsWss = api.getPluginsWss?.()
+if (pluginsWss && typeof api.sendPrivilegedCommand === 'function' && typeof helpers.resolveDataBuffer === 'function') {
+  hook()
+  pluginsWss.clients.forEach(listen)      // plugins are started one by one: pages can be connected already
+  pluginsWss.on('connection', listen)
+  logInfo('[MPX] Ready.')
+} else {
+  logError('[MPX] Not started: this version of fm-dx-webserver has no plugins API with raw tuner data.')
+}
