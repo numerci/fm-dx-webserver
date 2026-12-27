@@ -463,14 +463,14 @@ function initCanvas() {
             },
             scales: {
                 x: {
-                    type: "realtime",
+                    type: "",
                     ticks: { display: false },
                     border: { display: false },
                     grid: { display: false, borderWidth: 0, borderColor: "transparent" },
                     realtime: {
                         duration: 30000,
-                        refresh: 275,
-                        delay: 150,
+                        refresh: 400,
+                        delay: 900,
                         frameRate: 15, // default is 30
                         onRefresh: (chart) => {
                             if (!chart?.data?.datasets || parsedData?.sig === undefined) return;
@@ -478,7 +478,7 @@ function initCanvas() {
 
                             const sig = parsedData.sig;
                             signalBuffer.push(sig);
-                            if (signalBuffer.length > 8) signalBuffer.shift();
+                            if (signalBuffer.length > 3) signalBuffer.shift();
 
                             const avgSignal = signalBuffer.reduce((sum, val) => sum + val, 0) / signalBuffer.length;
 
