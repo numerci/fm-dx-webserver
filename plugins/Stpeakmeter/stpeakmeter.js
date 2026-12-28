@@ -8,7 +8,7 @@
 
   const CONFIG = {
     audio: {
-      reference: -7.3,     // L / R: sample peak in dBFS shown as 0 dB, matched to the reference analyser
+      reference: -7.6,     // L / R: sample peak in dBFS shown as 0 dB, matched to the reference analyser
       bandReference: -12.5, // spectrum: RMS of a band in dBFS shown as 0 dB; lower value = longer bars
       attack: 15,          // ms, rise
       release: 120,        // ms, fall
