@@ -20,7 +20,11 @@
       peakFall: 20         // dB per second after the hold
     },
 
-    meterStyle: 'led',     // default look, 'led' or 'bar'; visitors switch with a double click
+    meterStyle: 'led',     // default look, 'led' or 'bar'; visitors switch with the buttons in the window
+
+    // spectrum window: band centres in Hz (FM audio ends at 15 kHz) and extra gain so single bands are visible
+    bands: [31, 44, 63, 88, 125, 175, 250, 350, 500, 700, 1000, 1400, 2000, 2800, 4000, 5600, 8000, 10000, 12500, 15000],
+    bandGain: 6,           // dB
 
     // dB -> position on the bar; more room between -10 and +3
     scale: [[-40, 0], [-30, 0.10], [-20, 0.23], [-10, 0.41], [-5, 0.56], [-3, 0.66], [-1, 0.77], [0, 0.84], [1, 0.90], [3, 0.98], [4, 1]],
@@ -518,6 +522,10 @@ if (path.endsWith('setup') || path.endsWith('wizard')) {
     source.connect(a.input).connect(a.splitter);
     a.splitter.connect(a.analyserLeft, 0);
     a.splitter.connect(a.analyserRight, 1);
+    a.spectrum = ctx.createAnalyser();
+    a.spectrum.fftSize = 8192;
+    a.spectrum.smoothingTimeConstant = 0;
+    a.input.connect(a.spectrum);
   }
 
   function startRendering() {
@@ -525,8 +533,8 @@ if (path.endsWith('setup') || path.endsWith('wizard')) {
     const box = STATE.dom.container;
     box.style.userSelect = 'none';        // a double click must not select the text
     box.style.cursor = 'pointer';
-    box.title = 'Double click to switch between LEDs and bars';
-    box.addEventListener('dblclick', toggleStyle);
+    box.title = 'Click to open the audio levels window';
+    box.addEventListener('click', openWindow);
     requestAnimationFrame(updateMeters);
   }
 
@@ -558,6 +566,7 @@ if (path.endsWith('setup') || path.endsWith('wizard')) {
     updateChannel('left', measure(STATE.audio.analyserLeft), now, dt);
     updateChannel('right', measure(STATE.audio.analyserRight), now, dt);
     renderMeters();
+    if (win) renderWindow(now, dt);
     requestAnimationFrame(updateMeters);
   }
 
@@ -577,11 +586,16 @@ if (path.endsWith('setup') || path.endsWith('wizard')) {
   // rectangular LEDs: green, yellow from -5 dB, red above 0 dB
   const LED = { width: 7, gap: 2, on: ['#19e63c', '#ffd800', '#ff2a1a'], off: ['rgba(25,230,60,.14)', 'rgba(255,216,0,.14)', 'rgba(255,42,26,.16)'] };
 
-  // a double click on the meter switches between LEDs and solid bars; the choice is remembered in this browser
+  // chosen with the LED / BARS buttons in the window, remembered in this browser
   let meterStyle = localStorage.getItem('stereoPeakmeterStyle') || CONFIG.meterStyle;
-  function toggleStyle() {
-    meterStyle = meterStyle === 'led' ? 'bar' : 'led';
-    localStorage.setItem('stereoPeakmeterStyle', meterStyle);
+  function setStyle(style) {
+    meterStyle = style;
+    localStorage.setItem('stereoPeakmeterStyle', style);
+    win?.buttons.forEach(b => {
+      const on = b.dataset.style === style;
+      b.style.background = on ? 'var(--color-4,#5bd3c6)' : 'var(--color-2,#2c5a54)';
+      b.style.color = on ? 'var(--color-main,#10191b)' : 'inherit';
+    });
   }
 
   function renderBar(ch, y, width, height) {
@@ -611,5 +625,126 @@ if (path.endsWith('setup') || path.endsWith('wizard')) {
       ctx.fillStyle = (lit ? LED.on : LED.off)[zone];
       ctx.fillRect(i * step, y, step - LED.gap, height);
     }
+  }
+
+  // ---- window with vertical L / R and spectrum bars ----
+  let win = null, bins = null;
+  const bandLevels = CONFIG.bands.map(() => ({ current: -100, peak: -100, since: 0 }));
+
+  function openWindow() {
+    if (win) return;
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center;';
+    wrap.innerHTML = `<div style="width:min(620px,96vw); background:var(--color-1,#1d2a2d); border:1px solid var(--color-3,#37766d); border-radius:14px; padding:12px; box-sizing:border-box;">
+      <div style="position:relative; text-align:center; min-height:30px; margin-bottom:8px;">
+        <div style="position:absolute; top:0; left:0; display:flex; gap:4px;">
+          ${['led', 'bar'].map(v => `<button type="button" data-style="${v}" style="width:auto; min-width:52px; height:30px; margin:0; padding:0 10px; border:1px solid var(--color-3,#37766d); border-radius:8px; cursor:pointer;">${v === 'led' ? 'LED' : 'BARS'}</button>`).join('')}
+        </div>
+        <span data-title></span>
+        <button type="button" data-close style="position:absolute; top:0; right:0; width:30px; height:30px; min-width:0; margin:0; padding:0; cursor:pointer;">&#10005;</button></div>
+      <canvas style="display:block; width:100%; height:300px;"></canvas></div>`;
+    document.body.appendChild(wrap);
+    win = { wrap, canvas: wrap.querySelector('canvas'), key: e => { if (e.key === 'Escape') closeWindow(); } };
+    wrap.querySelector('[data-close]').onclick = closeWindow;
+    win.buttons = [...wrap.querySelectorAll('[data-style]')];
+    win.buttons.forEach(b => { b.onclick = () => setStyle(b.dataset.style); });
+    setStyle(meterStyle);
+    // same font and colour as the caption of the small plugin
+    const title = wrap.querySelector('[data-title]'), caption = getComputedStyle(STATE.dom.title);
+    title.textContent = STATE.dom.title.textContent;
+    for (const p of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'color', 'letterSpacing', 'textTransform']) title.style[p] = caption[p];
+    title.style.lineHeight = '30px';
+    wrap.addEventListener('click', e => { if (e.target === wrap) closeWindow(); });
+    document.addEventListener('keydown', win.key);
+  }
+
+  function closeWindow() {
+    if (!win) return;
+    document.removeEventListener('keydown', win.key);
+    win.wrap.remove();
+    win = null;
+  }
+
+  function measureBands(now, dt) {
+    const an = STATE.audio.spectrum;
+    if (an) {
+      if (!bins) bins = new Float32Array(an.frequencyBinCount);
+      an.getFloatFrequencyData(bins);
+    }
+    const f = CONFIG.bands, hz = an ? STATE.audio.context.sampleRate / an.fftSize : 1;
+    f.forEach((centre, b) => {
+      let db = -100;
+      if (an) {
+        // edges half way (geometrically) to the neighbouring bands
+        const lo = b ? Math.sqrt(f[b - 1] * centre) : centre / 1.2;
+        const hi = b < f.length - 1 ? Math.sqrt(centre * f[b + 1]) : centre * 1.05;
+        const first = Math.max(1, Math.round(lo / hz)), end = Math.max(first + 1, Math.round(hi / hz));
+        let power = 0;
+        for (let i = first; i < end && i < bins.length; i++) power += Math.pow(10, bins[i] / 10);
+        // 8.2 dB makes up for the analyser's window, so the sum is an RMS level like L and R
+        db = 10 * Math.log10(power + 1e-12) + 8.2 + CONFIG.bandGain - CONFIG.audio.reference;
+      }
+      const ch = bandLevels[b];
+      ch.current += (db - ch.current) * (1 - Math.exp(-dt / (db > ch.current ? CONFIG.audio.attack : CONFIG.audio.release)));
+      if (db >= ch.peak) { ch.peak = db; ch.since = now; }
+      else if (now - ch.since > CONFIG.audio.peakHold) ch.peak = Math.max(ch.current, ch.peak - CONFIG.audio.peakFall * dt / 1000);
+    });
+  }
+
+  function renderColumn(ctx, ch, x, width, height) {
+    const level = position(ch.current), peak = position(ch.peak);
+    if (meterStyle === 'led') {
+      const count = 32, step = height / count, zero = position(0), yellow = position(-5);
+      const top = ch.peak > CONFIG.scale[0][0] ? Math.min(count - 1, Math.floor(peak * count)) : -1;
+      for (let i = 0; i < count; i++) {
+        const from = i / count, zone = from >= zero ? 2 : from >= yellow ? 1 : 0;
+        ctx.fillStyle = ((i + 0.5) / count <= level || i === top ? LED.on : LED.off)[zone];
+        ctx.fillRect(x, height - (i + 1) * step, width, step - 2);
+      }
+    } else {
+      const gradient = ctx.createLinearGradient(0, height, 0, 0);
+      gradient.addColorStop(0, CONFIG.display.colors.low);
+      gradient.addColorStop(position(-5), CONFIG.display.colors.mid);
+      gradient.addColorStop(position(1), CONFIG.display.colors.high);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(x, height - level * height, width, level * height);
+      if (ch.peak > CONFIG.scale[0][0]) {
+        ctx.fillStyle = CONFIG.display.colors.peak;
+        ctx.fillRect(x, Math.max(0, height - peak * height), width, 2);
+      }
+    }
+  }
+
+  function renderWindow(now, dt) {
+    measureBands(now, dt);
+    const canvas = win.canvas;
+    if (canvas.width !== canvas.offsetWidth || canvas.height !== canvas.offsetHeight) {
+      canvas.width = canvas.offsetWidth;
+      canvas.height = canvas.offsetHeight;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const gap = 3, group = 12, n = CONFIG.bands.length + 2;
+    const scale = 26, pad = 6;    // room for the numbers, and above the bars for '+3'
+    const width = (canvas.width - scale - gap * (n - 1) - group) / n, height = canvas.height - 16 - pad;
+    ctx.font = '10px Arial';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = CONFIG.display.colors.text;
+    for (const [db, p] of CONFIG.scale.slice(0, -1)) ctx.fillText((db > 0 ? '+' : '') + db, scale - 5, pad + height - Math.max(5, p * height));
+    ctx.textBaseline = 'alphabetic';
+    const columns = [['L', STATE.levels.left], ['R', STATE.levels.right],
+      ...CONFIG.bands.map((f, i) => [f < 1000 ? String(f) : (f / 1000 | 0) + (f % 1000 >= 100 ? '.' + (f % 1000 / 100 | 0) : '') + 'k', bandLevels[i]])];
+    ctx.font = `${width < 20 ? 8 : 10}px Arial`;
+    ctx.textAlign = 'center';
+    columns.forEach(([label, ch], i) => {
+      const x = scale + i * (width + gap) + (i >= 2 ? group : 0);
+      ctx.save();
+      ctx.translate(0, pad);
+      renderColumn(ctx, ch, x, width, height);
+      ctx.restore();
+      ctx.fillStyle = CONFIG.display.colors.text;
+      ctx.fillText(label, x + width / 2, canvas.height - 4);
+    });
   }
 })();
