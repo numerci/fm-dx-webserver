@@ -188,7 +188,7 @@
         <button type="button" id="mpxClose" aria-label="Close">✕</button></div>
       <div id="mpxTop"><div id="mpxLeft"><canvas id="mpxLine"></canvas><canvas id="mpxFall"></canvas></div>
       <div id="mpxRight">
-        ${meter('Deviation', 'Highest deviation of the multiplex, followed all the time by the tuner. The limit is 75 kHz; noise on a weak signal adds to it.',
+        ${meter('Deviation', 'Highest deviation of the multiplex, followed all the time by the tuner, with what the tuner loses of the pilot, L−R and RDS added; the small figure, tuner, is without it. The limit is 75 kHz; noise on a weak signal adds to it.',
           'mpxDev', '<span id="mpxDevHold"></span>', `<div class="mpx-bar"><i id="mpxDevBar"></i><i class="hold" id="mpxDevHoldBar"></i><b style="left:${75 / DEV_TOP * 100}%"></b></div>`)}
         ${meter('MPX power (60 s)', 'Power of the multiplex over the last minute (ITU-R BS.412): 0 dBr is a sine of 19 kHz deviation, and the limit. Estimated from samples; noise on a weak signal adds to it.',
           'mpxPow', '<span>limit 0 dBr</span>', '<div class="mpx-bar"><i id="mpxPowBar"></i><b style="left:50%"></b></div>')}
@@ -316,7 +316,7 @@
     }
     const now = Date.now(), hold = Math.max(last.dev, ...devs.filter(p => now - p.t <= HOLD_MS).map(p => p.v))
     const percent = v => `${(v / 75 * 100).toFixed(1)} %`
-    value('mpxDev', last.dev.toFixed(1), 'kHz'); text('mpxDevHold', `max ${hold.toFixed(1)}`)
+    value('mpxDev', last.dev.toFixed(1), 'kHz'); text('mpxDevHold', `tuner ${last.tuner.toFixed(1)} · max ${hold.toFixed(1)}`)
     bar('mpxDevBar', last.dev, 0, DEV_TOP, last.dev > 77); bar('mpxDevHoldBar', hold, 0, DEV_TOP)
     value('mpxPow', (last.power > 0 ? '+' : '') + last.power.toFixed(1), 'dBr'); bar('mpxPowBar', last.power, -9, 9, last.power > 0.2)
     value('mpxPilot', last.pilot.toFixed(1), 'kHz'); text('mpxPilotPct', percent(last.pilot))

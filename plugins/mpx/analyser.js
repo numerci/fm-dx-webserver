@@ -7,6 +7,7 @@
 // Here a frame becomes a spectrum and the figures of the analyser:
 //   lo, hi, data             dB, dB, base64: a byte every 0.25 kHz, 0..255 over lo..hi
 //   dev, pilot, rds          kHz
+//   tuner                    kHz, the deviation as the tuner gave it, before the correction
 //   power                    MPX power, dBr
 //   lm, ls, ll               loudness, LKFS: momentary, short-term, long-term
 // 0 dB = a sine of 75 kHz deviation. The frames are samples in time, not a continuous signal: the
@@ -22,6 +23,7 @@ const PAD = M / N
 const LO = -80, HI = 0          // dB
 const STEP = 0.25, POINTS = 292 // kHz between two points sent; 0..73 kHz
 const VALID_TO = 73500          // Hz, measured response ends about here
+const DEV_TRIM = -0.6          // kHz added to the deviation shown, to agree with a DEVA BandScanner
 const FULL = 14540 / 256        // a sample at 75 kHz deviation, at 168750 Hz (goes with 1 / rate)
 const KHZ = [1, 2, 5, 8, 12, 15, 19, 25, 30, 38, 45, 50, 57, 62, 68, 73]
 const RATIO = [1.0034, 1.0043, 1.0045, 1.0030, 1.0012, 0.9986, 0.9955, 0.9955, 0.9949, 0.9684, 0.9602, 0.9650, 0.9646, 0.9386, 0.9279, 0.9268]
@@ -36,6 +38,8 @@ const FRAME_MS = 50             // the interval that these weights of a new fram
 const SMOOTH = 0.1              // spectrum shown (about half a second)
 const SMOOTH_LINES = 0.077      // pilot and RDS (about a second)
 const SMOOTH_OFFSET = 1 / 1200  // tuning offset (a minute)
+const SMOOTH_LOST = 1 / 60      // what the deviation of the tuner misses (3 s)
+const clamp = (v, from, to) => Math.max(from, Math.min(to, v))
 const later = (weight, ms) => 1 - (1 - weight) ** (ms / FRAME_MS)
 
 // Loudness (ITU-R BS.1770) of the received audio, estimated: L+R and L−R are taken from the frame spectrum,
@@ -93,6 +97,29 @@ function fft(re, im) {
   }
 }
 
+// The DSP averages every two samples before it looks for the highest and the lowest one, so its deviation misses a
+// part of the pilot, L−R and RDS: about 1 kHz of 73 on a stereo station, nothing on mono without RDS. How much depends
+// on the programme, so it is measured on each frame: the peak with these filters, which undo the loss (at the samples
+// and halfway between them), less the peak without. The tuner looks over the 50 ms between two frames, a frame is 3 ms
+// of it, and the longer one looks the closer the samples come to the peak: a single frame would put the loss too high.
+// So both peaks are taken over as many frames as make up those 50 ms
+const TAPS = 10                 // on each side
+const PEAK_FRAMES = 17          // 50 ms * 168750 Hz / (N - 2 * TAPS)
+function restoring(rate, loss) {
+  const STEPS = 512, filters = [0, 0.5].map(shift => Float64Array.from({ length: 2 * TAPS + 1 }, (_, i) => {
+    const at = i - TAPS + shift
+    let sum = 0
+    for (let s = 0; s < STEPS; s++) {
+      const f = (s + 0.5) / STEPS * rate / 2
+      const fade = clamp((rate / 2 - f) / (rate / 2 - VALID_TO), 0, 1)
+      sum += fade / loss(Math.min(f, VALID_TO)) * Math.cos(2 * Math.PI * f / rate * at)
+    }
+    return sum / STEPS * (0.5 + 0.5 * Math.cos(Math.PI * at / (TAPS + 1)))
+  }))
+  // 1 for the mean, which the tuning offset is a part of
+  return filters.map(h => { const all = h.reduce((a, b) => a + b); return h.map(v => v / all / loss(0)) })
+}
+
 // What depends only on the sample rate (it goes with the frequency), per FFT line
 function scaleFor(rate) {
   const hz = rate / M, top = Math.min(M / 2 - 1, Math.floor(VALID_TO / hz))
@@ -100,19 +127,18 @@ function scaleFor(rate) {
   const amplitude = FULL * 168750 / rate                       // of a sine of 75 kHz, in sample steps
   const gain = new Float64Array(top + 1), floor = new Float64Array(top + 1)
   const mid = new Float64Array(top + 1), side = new Float64Array(top + 1)     // loudness: from power to mean square
+  const loss = f => Math.cos(Math.PI / 2 * f / rate) * response(f / 1000)     // the average of two samples, and the measured response
   const toMeanSquare = full * full * 2 / (M * 3 * N / 8) / amplitude ** 2
   for (let k = 0; k <= top; k++) {
-    // the DSP averages every two samples (cos), the rest is the measured response
-    gain[k] = 1 / Math.pow(full * Math.cos(Math.PI / 2 * k / M) * response(k * hz / 1000), 2)
+    gain[k] = 1 / Math.pow(full * loss(k * hz), 2)
     floor[k] = QUANT * 3 * N / 8 * gain[k]                     // 3N/8: the sum of the window squared
     const f = k * hz
     if (k && f <= 15000) mid[k] = toMeanSquare * weight(f)
     if (f >= 23000 && f <= 53000) side[k] = 2 * toMeanSquare * weight(Math.abs(f - 38000))   // two sidebands, half the amplitude each
   }
-  return { rate, hz, top, amplitude, gain, floor, mid, side }
+  return { rate, hz, top, amplitude, gain, floor, mid, side, filters: restoring(rate, loss) }
 }
 
-const clamp = (v, from, to) => Math.max(from, Math.min(to, v))
 const round = (v, digits) => +v.toFixed(digits)
 
 class Analyser {
@@ -135,6 +161,9 @@ class Analyser {
     this.seconds = []             // [second, sum, frames] for the MPX power, the last minute
     this.dev = null
     this.offset = 0               // tuning offset in sample steps: the mean of the last minute's frames
+    this.lost = 0                 // kHz the deviation of the tuner misses
+    this.peaks = []               // lowest and highest value of the last frames: samples, signal
+    this.tuner = 0                // kHz, deviation as the tuner gave it
     this.frames = 0
     this.frameAt = 0
     this.recent = []              // [time, channel power sum] of the frames of the last 3 s
@@ -164,7 +193,7 @@ class Analyser {
   }
 
   frame(samples) {
-    if (this.scale?.rate !== this.rate) { this.scale = scaleFor(this.rate); this.power = null }
+    if (this.scale?.rate !== this.rate) { this.scale = scaleFor(this.rate); this.power = null; this.peaks = [] }
     const { re, im } = this, { hz, top, amplitude, gain } = this.scale
     const time = this.now(), passed = this.frames ? time - this.frameAt : FRAME_MS
     this.frameAt = time
@@ -198,16 +227,40 @@ class Analyser {
     this.offset += (mean - this.offset) * Math.max(1 / this.frames, later(SMOOTH_OFFSET, passed))
     const mpxPower = this.mpxPower(samples, excess, time)
 
-    if (this.frameDev >= 0) this.dev = this.frameDev / 10
+    this.lost += (this.lostPeak(samples) - this.lost) * Math.max(1 / this.frames, later(SMOOTH_LOST, passed))
+    if (this.frameDev >= 0) {
+      this.tuner = this.frameDev / 10
+      this.dev = this.tuner && Math.max(0, this.tuner + this.lost + DEV_TRIM)     // 0: no measurement, just after a tune
+    }
     if (this.dev === null) return                         // the first frame after a tune: no deviation yet
 
     const [lm, ls, ll] = this.loudness(power, ((mean - this.offset) / amplitude) ** 2, time)
     this.out({
       lo: LO, hi: HI, data: this.points().toString('base64'),
-      dev: round(this.dev, 1), power: round(mpxPower, 1),
+      dev: round(this.dev, 1), tuner: this.tuner, power: round(mpxPower, 1),
       pilot: round(75 * Math.sqrt(this.lines[0]), 2), rds: round(75 * RDS_PEAK * Math.sqrt(this.lines[1]), 2),
       lm: round(lm, 1), ls: round(ls, 1), ll: round(ll, 1)
     })
+  }
+
+  // kHz between the peak of the signal and that of the samples, over the last frames. Half the distance between the highest
+  // and the lowest value, as the tuner measures: the tuning offset does not count
+  lostPeak(samples) {
+    let low = Infinity, high = -Infinity, lowest = Infinity, highest = -Infinity
+    for (let i = TAPS; i < N - TAPS; i++) {
+      low = Math.min(low, samples[i]); high = Math.max(high, samples[i])
+      for (const filter of this.scale.filters) {
+        let v = 0
+        for (let j = 0; j < filter.length; j++) v += filter[j] * samples[i + TAPS - j]
+        lowest = Math.min(lowest, v); highest = Math.max(highest, v)
+      }
+    }
+    this.peaks.push([low, high, lowest, highest])
+    if (this.peaks.length > PEAK_FRAMES) this.peaks.shift()
+    for (const [l, h, ls, hs] of this.peaks) {
+      low = Math.min(low, l); high = Math.max(high, h); lowest = Math.min(lowest, ls); highest = Math.max(highest, hs)
+    }
+    return 75 * ((highest - lowest) - (high - low)) / 2 / this.scale.amplitude
   }
 
   // The spectrum as it is shown: a byte for each point, the highest line in it
