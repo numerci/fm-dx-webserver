@@ -12,13 +12,15 @@
   const CONFIG = {
 
     audio: {
-      reference: -18,      // dBFS (RMS) shown as 0 dB; lower value = longer bars
+      reference: -13,      // dBFS (RMS) shown as 0 dB; lower value = longer bars
       highPassCutoff: 40,  // Hz, only removes rumble
       attack: 15,          // ms, rise
       release: 120,        // ms, fall
       peakHold: 1500,      // ms
       peakFall: 20         // dB per second after the hold
     },
+
+    meterStyle: 'led',     // default look, 'led' or 'bar'; visitors switch with a double click
 
     // dB -> position on the bar; more room between -10 and +3
     scale: [[-40, 0], [-30, 0.10], [-20, 0.23], [-10, 0.41], [-5, 0.56], [-3, 0.66], [-1, 0.77], [0, 0.84], [1, 0.90], [3, 0.98], [4, 1]],
@@ -520,10 +522,15 @@ if (path.endsWith('setup') || path.endsWith('wizard')) {
 
   function startRendering() {
     STATE.dom.ctx = STATE.dom.canvas.getContext('2d');
+    const box = STATE.dom.container;
+    box.style.userSelect = 'none';        // a double click must not select the text
+    box.style.cursor = 'pointer';
+    box.title = 'Double click to switch between LEDs and bars';
+    box.addEventListener('dblclick', toggleStyle);
     requestAnimationFrame(updateMeters);
   }
 
-  let samples = new Float32Array(2048), lastFrame = 0;
+  let samples = new Float32Array(1024), lastFrame = 0;
 
   // RMS level in dB relative to the reference
   function measure(analyser) {
@@ -567,7 +574,17 @@ if (path.endsWith('setup') || path.endsWith('wizard')) {
     renderChannel(STATE.levels.right, height + CONFIG.display.dimensions.spacing, canvas.width, height);
   }
 
-  function renderChannel(ch, y, width, height) {
+  // rectangular LEDs: green, yellow from -5 dB, red above 0 dB
+  const LED = { width: 7, gap: 2, on: ['#19e63c', '#ffd800', '#ff2a1a'], off: ['rgba(25,230,60,.14)', 'rgba(255,216,0,.14)', 'rgba(255,42,26,.16)'] };
+
+  // a double click on the meter switches between LEDs and solid bars; the choice is remembered in this browser
+  let meterStyle = localStorage.getItem('stereoPeakmeterStyle') || CONFIG.meterStyle;
+  function toggleStyle() {
+    meterStyle = meterStyle === 'led' ? 'bar' : 'led';
+    localStorage.setItem('stereoPeakmeterStyle', meterStyle);
+  }
+
+  function renderBar(ch, y, width, height) {
     const ctx = STATE.dom.ctx;
     const gradient = ctx.createLinearGradient(0, 0, width, 0);
     gradient.addColorStop(0, CONFIG.display.colors.low);
@@ -578,6 +595,21 @@ if (path.endsWith('setup') || path.endsWith('wizard')) {
     if (ch.peak > CONFIG.scale[0][0]) {
       ctx.fillStyle = CONFIG.display.colors.peak;
       ctx.fillRect(Math.min(position(ch.peak) * width, width - 2), y, 2, height);
+    }
+  }
+
+  function renderChannel(ch, y, width, height) {
+    if (meterStyle === 'bar') return renderBar(ch, y, width, height);
+    const ctx = STATE.dom.ctx;
+    const count = Math.max(1, Math.floor((width + LED.gap) / (LED.width + LED.gap)));
+    const step = (width + LED.gap) / count, zero = position(0), yellow = position(-5);
+    const level = position(ch.current);
+    const peak = ch.peak > CONFIG.scale[0][0] ? Math.min(count - 1, Math.floor(position(ch.peak) * count)) : -1;
+    for (let i = 0; i < count; i++) {
+      const from = i / count, zone = from >= zero ? 2 : from >= yellow ? 1 : 0;
+      const lit = (i + 0.5) / count <= level || i === peak;
+      ctx.fillStyle = (lit ? LED.on : LED.off)[zone];
+      ctx.fillRect(i * step, y, step - LED.gap, height);
     }
   }
 })();
