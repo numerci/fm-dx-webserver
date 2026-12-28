@@ -8,7 +8,7 @@
 //   lo, hi, data             dB, dB, base64: a byte every 0.25 kHz, 0..255 over lo..hi
 //   dev, pilot, rds          kHz
 //   power                    MPX power, dBr
-//   lm, ls, li               loudness, LKFS: momentary, short-term, integrated
+//   lm, ls, ll               loudness, LKFS: momentary, short-term, long-term
 // 0 dB = a sine of 75 kHz deviation. The frames are samples in time, not a continuous signal: the
 // spectrum and the MPX power are averages over them; the deviation is followed by the DSP all the time.
 //
@@ -59,7 +59,7 @@ const SILENCE = -70               // LKFS, the absolute gate
 const SILENCE_POWER = 10 ** ((SILENCE + 0.691) / 10)
 const lkfs = power => power > 0 ? Math.max(SILENCE, -0.691 + 10 * Math.log10(power)) : SILENCE
 const BLOCK_MS = 100
-const BLOCKS = 36000              // an hour
+const LONG_TERM = 10000           // ms, long-term loudness period (the reference analyser's setting)
 
 function response(khz) {
   if (khz <= KHZ[0]) return RATIO[0]
@@ -123,7 +123,6 @@ class Analyser {
     this.now = now
     this.re = new Float64Array(M)
     this.im = new Float64Array(M)
-    this.blocks = new Float64Array(BLOCKS)      // momentary (400 ms) powers, one every 100 ms, for the integrated loudness
     this.scale = null
     this.reset()
   }
@@ -139,9 +138,9 @@ class Analyser {
     this.frames = 0
     this.frameAt = 0
     this.recent = []              // [time, channel power sum] of the frames of the last 3 s
-    this.blockCount = 0
+    this.blocks = []              // [time, momentary (400 ms) power], one every 100 ms, of the long-term period
     this.blockAt = -Infinity
-    this.integrated = SILENCE
+    this.longTerm = SILENCE
     this.ignoreUntil = this.now() + 100     // what the port still holds is of the old frequency
   }
 
@@ -202,12 +201,12 @@ class Analyser {
     if (this.frameDev >= 0) this.dev = this.frameDev / 10
     if (this.dev === null) return                         // the first frame after a tune: no deviation yet
 
-    const [lm, ls, li] = this.loudness(power, ((mean - this.offset) / amplitude) ** 2, time)
+    const [lm, ls, ll] = this.loudness(power, ((mean - this.offset) / amplitude) ** 2, time)
     this.out({
       lo: LO, hi: HI, data: this.points().toString('base64'),
       dev: round(this.dev, 1), power: round(mpxPower, 1),
       pilot: round(75 * Math.sqrt(this.lines[0]), 2), rds: round(75 * RDS_PEAK * Math.sqrt(this.lines[1]), 2),
-      lm: round(lm, 1), ls: round(ls, 1), li: round(li, 1)
+      lm: round(lm, 1), ls: round(ls, 1), ll: round(ll, 1)
     })
   }
 
@@ -239,7 +238,7 @@ class Analyser {
     return 10 * Math.log10(75 * 75 * (sum / frames) / (19 * 19) + 1e-6)
   }
 
-  // [momentary, short-term, integrated] in LKFS; bass: mean square of what the spectrum leaves out
+  // [momentary, short-term, long-term] in LKFS; bass: mean square of what the spectrum leaves out
   loudness(power, bass, time) {
     const { floor, mid, side } = this.scale
     const stereo = 75 * Math.sqrt(this.lines[0]) > 2                   // kHz of pilot; without it L−R is only noise
@@ -255,18 +254,18 @@ class Analyser {
     const momentary = latest / count
     if (time - this.blockAt >= BLOCK_MS) {
       this.blockAt = time
-      this.blocks[this.blockCount++ % BLOCKS] = momentary
-      this.integrated = this.gated()
+      this.blocks.push([time, momentary])
+      while (time - this.blocks[0][0] >= LONG_TERM) this.blocks.shift()
+      this.longTerm = this.gated()
     }
-    return [lkfs(momentary), lkfs(all / this.recent.length), this.integrated]
+    return [lkfs(momentary), lkfs(all / this.recent.length), this.longTerm]
   }
 
   // Mean of the blocks that are not silence, then of those not more than 10 dB under that mean
   gated() {
-    const count = Math.min(this.blockCount, BLOCKS)
     const above = gate => {
       let sum = 0, n = 0
-      for (let i = 0; i < count; i++) if (this.blocks[i] > gate) { sum += this.blocks[i]; n++ }
+      for (const [, power] of this.blocks) if (power > gate) { sum += power; n++ }
       return n ? sum / n : 0
     }
     const mean = above(SILENCE_POWER)

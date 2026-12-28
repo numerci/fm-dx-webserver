@@ -29,7 +29,7 @@ let commandAt = -Infinity, frameAt = -Infinity
 function command() {
   commandAt = now()
   api.sendPrivilegedCommand(watchers.size ? `U${EVERY}` : 'U0', true)
-    .catch(e => logError(`[MPX] Command not sent: ${e.message}`))
+    .catch(e => logError(`[MPX analyser] Command not sent: ${e.message}`))
 }
 
 // Called while the tuner is sending. Its state is not known for certain: it forgets the command when it is
@@ -97,7 +97,7 @@ function hook() {
     if (!depth) {
       try { data = withoutMpx(data.toString()) }
       catch (e) {
-        if (e.message !== lastError) logError(`[MPX] ${e.stack}`)         // once: there can be hundreds of lines a second
+        if (e.message !== lastError) logError(`[MPX analyser] ${e.stack}`)         // once: there can be hundreds of lines a second
         lastError = e.message
         analyser.reset()
       }
@@ -132,7 +132,7 @@ if (pluginsWss && typeof api.sendPrivilegedCommand === 'function' && typeof help
   hook()
   pluginsWss.clients.forEach(listen)      // plugins are started one by one: pages can be connected already
   pluginsWss.on('connection', listen)
-  logInfo('[MPX] Ready.')
+  logInfo('[MPX analyser] Ready.')
 } else {
-  logError('[MPX] Not started: this version of fm-dx-webserver has no plugins API with raw tuner data.')
+  logError('[MPX analyser] Not started: this version of fm-dx-webserver has no plugins API with raw tuner data.')
 }

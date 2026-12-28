@@ -50,8 +50,11 @@
   const STALE_MS = 3000       // without data: what is shown is not the present any more
   const ASK_MS = 5000         // without data: ask again, the server part can have been started later than this page
   const RECONNECT_MS = 3000
+  const GLIDE_MS = 30         // time constant of the spectrum drawn
+  const GLIDE_END = 0.25      // of the 256 levels: near enough
 
   let last = null, fall = [], devs = [], hover = null, lastFall = 0
+  let shown = null, frame = 0, drawnAt = 0      // the spectrum drawn, its next screen refresh, the time of the last one
   const $ = id => document.getElementById(id)
   const cssVar = (name, d) => getComputedStyle(document.body).getPropertyValue(name).trim() || d
   const isOpen = () => $('mpxOverlay')?.style.display === 'flex'
@@ -102,11 +105,26 @@
   }
 
   function tick() {
-    if (inlineOpen() && spectrumOpen()) showInline(false)       // Spectrum Graph opened: make room for it
+    if (inlineOpen() && occupiedBy()) showInline(false)       // another graph opened: make room for it
     sync()
     const now = Date.now()
-    if (last && now - dataAt > STALE_MS) { last = null; redraw() }
+    if (last && now - dataAt > STALE_MS) { last = shown = null; redraw() }
     if (sock?.readyState === WebSocket.OPEN && now - Math.max(askedAt, dataAt) > ASK_MS) ask()
+  }
+
+  // the tuner measures up to 20 times a second; the spectrum drawn glides between two measurements on every screen refresh
+  function glide(time) {
+    frame = 0
+    if (!last || !visible()) return
+    const k = 1 - Math.exp(-Math.max(0, time - drawnAt) / GLIDE_MS)
+    drawnAt = time
+    let moving = false
+    for (let i = 0; i < shown.length; i++) {
+      shown[i] += (last.v[i] - shown[i]) * k
+      if (Math.abs(last.v[i] - shown[i]) > GLIDE_END) moving = true
+    }
+    if (isOpen()) drawLine(); else drawInline()       // the window covers the graph in the page
+    if (moving) frame = requestAnimationFrame(glide)
   }
 
   function update(msg) {
@@ -116,14 +134,16 @@
     if (newLine) { lastFall = now; fall.unshift(last.v); if (fall.length > HIST) fall.pop() }
     devs.push({ t: now, v: msg.dev })
     while (now - devs[0].t > 60000) devs.shift()
-    if (inlineOpen()) drawInline()
+    shown ??= Float32Array.from(last.v)
+    if (!frame) { drawnAt = performance.now(); frame = requestAnimationFrame(glide) }
     if (!isOpen()) return
-    drawLine(); if (newLine) drawFall(true); drawMeters(); drawHist()
+    if (newLine) drawFall(true)
+    drawMeters(); drawHist()
   }
 
   // another station: its own data
   function reset() {
-    last = null; fall = []; devs = []; lastFall = 0
+    last = shown = null; fall = []; devs = []; lastFall = 0
     redraw()
   }
 
@@ -174,7 +194,7 @@
           'mpxPow', '<span>limit 0 dBr</span>', '<div class="mpx-bar"><i id="mpxPowBar"></i><b style="left:50%"></b></div>')}
         ${meter('Pilot 19 kHz', 'Stereo pilot: 6.75 kHz (9 %) is usual, 6 to 7.5 kHz allowed', 'mpxPilot', '<span id="mpxPilotPct"></span>')}
         ${meter('RDS 57 kHz', 'RDS subcarrier: usually 2 to 4 kHz', 'mpxRds', '<span id="mpxRdsPct"></span>')}
-        ${meter('Loudness (estimate)', 'Loudness of the received audio after 50 µs de-emphasis, estimated from the multiplex (BS.1770 weighting, 0 dBFS = 75 kHz). Big figure: momentary; S: short-term, 3 s; I: integrated since the analyser was opened.',
+        ${meter('Loudness (estimate)', 'Loudness of the received audio after 50 µs de-emphasis, estimated from the multiplex (BS.1770 weighting, 0 dBFS = 75 kHz). Big figure: momentary; S: short-term, 3 s; L: long-term, the last 10 s.',
           'mpxLoud', '<span id="mpxLoudMore"></span>', '<div class="mpx-bar"><i id="mpxLoudBar"></i></div>')}
         <div class="mpx-m"><div class="t"><span>Deviation, last 60 s</span></div><canvas id="mpxHist"></canvas></div>
       </div></div>
@@ -186,11 +206,11 @@
 
   function draw() { drawLine(); drawFall(false); drawMeters(); drawHist() }
 
-  // ---- graph in the place of Spectrum Graph ----
-  const spectrumOpen = () => {
-    if ($('spectrum-graph-button')?.classList.contains('active')) return true
+  // ---- graph in the page, in the place that Spectrum Graph and Metrics Monitor use too ----
+  const occupiedBy = () => {
     const c = $('sdr-graph')
-    return !!c?.offsetParent && getComputedStyle(c).visibility !== 'hidden'
+    if ($('spectrum-graph-button')?.classList.contains('active') || (c?.offsetParent && getComputedStyle(c).visibility !== 'hidden')) return 'Spectrum Graph'
+    return $('mpx-signal-toggle-button')?.classList.contains('active') ? 'Metrics Monitor (MPX/Signal)' : ''
   }
   function drawInline() { drawLine('mpxInCanvas') }
 
@@ -212,8 +232,9 @@
 
   function toggleInline() {
     if (inlineOpen()) return showInline(false)
-    if (spectrumOpen()) {
-      if (typeof sendToast === 'function') sendToast('warning', 'MPX', 'Close Spectrum Graph first.', false, false)
+    const other = occupiedBy()
+    if (other) {
+      if (typeof sendToast === 'function') sendToast('warning', 'MPX', `Close ${other} first.`, false, false)
       return
     }
     // no place for it on this page or in this window
@@ -253,7 +274,7 @@
     g.textAlign = 'right'; g.fillText('kHz', W - 3, h - 5); g.textAlign = 'left'
     const info = id === 'mpxLine' ? $('mpxInfo') : null
     if (!last) { if (info) info.textContent = WAIT; else g.fillText(WAIT, 8, H - 8); return }
-    const { v, lo, hi } = last, dbAt = i => lo + v[i] / 255 * (hi - lo)
+    const { lo, hi } = last, v = shown, dbAt = i => lo + v[i] / 255 * (hi - lo)
     const path = () => { g.beginPath(); for (let i = 0; i < v.length; i++) { const x = X((i + 0.5) * STEP), y = Y(dbAt(i)); i ? g.lineTo(x, y) : g.moveTo(x, y) } }
     path(); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.globalAlpha = 0.16; g.fillStyle = accent; g.fill(); g.globalAlpha = 1
     path(); g.strokeStyle = accent; g.lineWidth = 1.4; g.stroke()
@@ -300,7 +321,7 @@
     value('mpxPow', (last.power > 0 ? '+' : '') + last.power.toFixed(1), 'dBr'); bar('mpxPowBar', last.power, -9, 9, last.power > 0.2)
     value('mpxPilot', last.pilot.toFixed(1), 'kHz'); text('mpxPilotPct', percent(last.pilot))
     value('mpxRds', last.rds.toFixed(1), 'kHz'); text('mpxRdsPct', percent(last.rds))
-    value('mpxLoud', last.lm.toFixed(1), 'LKFS'); text('mpxLoudMore', `S ${last.ls.toFixed(1)} · I ${last.li.toFixed(1)}`)
+    value('mpxLoud', last.lm.toFixed(1), 'LKFS'); text('mpxLoudMore', `S ${last.ls.toFixed(1)} · L ${last.ll.toFixed(1)}`)
     bar('mpxLoudBar', last.lm, -36, 0)
   }
 
