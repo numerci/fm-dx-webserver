@@ -16,12 +16,14 @@ jobs:
       - name: Checkout destination
         uses: actions/checkout@v4
 
+      # Station Logos - AUTO + MANUAL
       - name: Clone Station Logos
         run: |
           git clone --depth 1 \
             https://github.com/Highpoint2000/webserver-station-logos.git \
             /tmp/StationLogos
 
+      # LiveMap - ONLY MANUAL
       - name: Clone LiveMap
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -29,18 +31,21 @@ jobs:
             https://github.com/Highpoint2000/LiveMap.git \
             /tmp/LiveMap
 
+      # Spectrum Graph - AUTO + MANUAL
       - name: Clone Spectrum Graph
         run: |
           git clone --depth 1 \
             https://github.com/AmateurAudioDude/FM-DX-Webserver-Plugin-Spectrum-Graph.git \
             /tmp/SpectrumGraph
 
+      # S-Meter - AUTO + MANUAL
       - name: Clone S-Meter
         run: |
           git clone --depth 1 \
             https://github.com/AmateurAudioDude/FM-DX-Webserver-Plugin-S-Meter.git \
             /tmp/SMeter
 
+      # Weather - AUTO + MANUAL
       - name: Clone Weather
         run: |
           git clone --depth 1 \
@@ -50,15 +55,21 @@ jobs:
       - name: Create plugins folder
         run: mkdir -p plugins
 
+      # Protect LiveMap and Logger from automatic updates
       - name: Copy Station Logos files
         run: |
           rsync -av \
             --exclude='/.git/' \
             --exclude='/README.md' \
             --exclude='/LICENSE' \
+            --exclude='/LiveMap/' \
+            --exclude='/LiveMapPlugin.js' \
+            --exclude='/Logger/' \
+            --exclude='/RDS-Logger.js' \
             /tmp/StationLogos/ \
             plugins/
 
+      # LiveMap - ONLY MANUAL
       - name: Copy LiveMap files
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -66,4 +77,26 @@ jobs:
             --exclude='/.git/' \
             --exclude='/README.md' \
             --exclude='/LICENSE' \
-            --exclude='/
+            --exclude='/LiveMapQuickGuide.pdf' \
+            --exclude='/Logger/' \
+            --exclude='/RDS-Logger.js' \
+            /tmp/LiveMap/ \
+            plugins/
+
+      - name: Copy Spectrum Graph files
+        run: |
+          rsync -av \
+            --exclude='/.git/' \
+            --exclude='/README.md' \
+            --exclude='/LICENSE' \
+            --exclude='/LiveMap/' \
+            --exclude='/LiveMapPlugin.js' \
+            --exclude='/Logger/' \
+            --exclude='/RDS-Logger.js' \
+            /tmp/SpectrumGraph/ \
+            plugins/
+
+      - name: Copy S-Meter files
+        run: |
+          rsync -av \
+         
