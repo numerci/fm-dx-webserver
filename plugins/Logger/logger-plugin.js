@@ -1,8 +1,8 @@
 ////////////////////////////////////////////////////////////
 ///                                                      ///
-///  RDS-LOGGER SCRIPT FOR FM-DX-WEBSERVER (V1.7b)       ///
+///  RDS-LOGGER SCRIPT FOR FM-DX-WEBSERVER (V1.7)       ///
 ///                                                      ///
-///  by Highpoint                last update: 27.03.25   ///
+///  by Highpoint                last update: 17.02.25   ///
 ///                                                      ///
 ///  https://github.com/Highpoint2000/webserver-logger   ///
 ///                                                      ///
@@ -14,13 +14,13 @@
 	
 // Default values - set your personal settings in the configPlugin.json!
 
-let FMLIST_OM_ID = '';           
-let Screen = '';                 
-let ScannerButtonView = false;   
-let UTCtime = true;   
-let updateInfo = true;            
+let FMLIST_OM_ID = '9437';           
+let Screen = 'small';                 
+let ScannerButtonView = true;   
+let UTCtime = false;   
+let updateInfo = false;            
 
-const plugin_version = '1.7b'; // Plugin version
+const plugin_version = '1.7'; // Plugin version
 const plugin_path = 'https://raw.githubusercontent.com/highpoint2000/webserver-logger/';
 const plugin_JSfile = 'main/Logger/logger-plugin.js';
 const plugin_name = 'RDS Logger';
@@ -276,11 +276,11 @@ function loadRDSLogger() {
         // Create the logging canvas and append it to the parent container
         let loggingCanvas = document.createElement("div");
         loggingCanvas.id = "logging-canvas";
-        loggingCanvas.style.height = "82%";
-        loggingCanvas.style.width = "97%";
+        loggingCanvas.style.height = "80%";
+        loggingCanvas.style.width = "99%";
         loggingCanvas.style.marginTop = "5px";
         loggingCanvas.style.marginRight = "0px";
-        loggingCanvas.style.marginLeft = "20px";
+        loggingCanvas.style.marginLeft = "2px";
         loggingCanvas.style.display = 'none';
         loggingCanvas.style.border = "1px solid ";
         loggingCanvas.classList.add('color-4');
@@ -309,7 +309,7 @@ function loadRDSLogger() {
             } else if (Screen === 'small') {
                 titleDiv.innerHTML = "<h2 style='margin-top: 0px; font-size: 16px;'><strong>DATE        TIME(UTC)  FREQ    PI       PS         NAME                     CITY                 ITU POL    ERP  DIST   AZ</strong></h2>";
             } else {
-                titleDiv.innerHTML = "<h2 style='margin-top: 0px; font-size: 16px;'><strong>DATE        TIME(UTC)  FREQ    PI       PS         NAME                      CITY                   ITU POL    ERP  DIST   AZ</strong></h2>";
+                titleDiv.innerHTML = "<h2 style='margin-top: 0px; font-size: 16px;'><strong>DATE        TIME(UTC)  FREQ    PI       PS         NAME                       CITY                   ITU POL    ERP  DIST   AZ</strong></h2>";
             }
         } else {
             if (Screen === 'ultrasmall') {
@@ -317,11 +317,11 @@ function loadRDSLogger() {
             } else if (Screen === 'small') {
                 titleDiv.innerHTML = "<h2 style='margin-top: 0px; font-size: 16px;'><strong>DATE        TIME       FREQ    PI       PS         NAME                     CITY                 ITU POL    ERP  DIST   AZ</strong></h2>";
             } else {
-                titleDiv.innerHTML = "<h2 style='margin-top: 0px; font-size: 16px;'><strong>DATE        TIME       FREQ    PI       PS         NAME                      CITY                   ITU POL    ERP  DIST   AZ</strong></h2>";
+                titleDiv.innerHTML = "<h2 style='margin-top: 0px; font-size: 16px;'><strong>DATE        TIME       FREQ    PI       PS         NAME                       CITY                   ITU POL    ERP  DIST   AZ</strong></h2>";
             }
         }
 
-        titleDiv.style.padding = "5px";
+        titleDiv.style.padding = "10px";
         titleDiv.style.display = "block"; // Allow block display to stack elements vertically
         titleDiv.style.fontFamily = "Monospace"; // Customize font
         titleDiv.style.whiteSpace = "nowrap"; // Ensure no line wrapping
@@ -342,6 +342,8 @@ function loadRDSLogger() {
         dataCanvas.style.whiteSpace = "nowrap";
         dataCanvas.style.display = "block"; // Allow block display to stack elements vertically
         dataCanvas.style.width = "max-content"; // Ensure content dictates width
+        dataCanvas.style.height = "65%";
+        dataCanvas.style.maxHeight = "65%";
         scrollContainer.appendChild(dataCanvas);
 
         // Adjust dataCanvas height based on scrollContainer height
@@ -356,9 +358,9 @@ function loadRDSLogger() {
                 dataCanvas.style.maxHeight = "65%";
                 dataCanvas.style.marginTop = "0px";
             } else {
-                dataCanvas.style.height = "41%";
-                dataCanvas.style.maxHeight = "41%";
-                dataCanvas.style.marginTop = "0px";
+                dataCanvas.style.height = "48%";
+                dataCanvas.style.maxHeight = "48%";
+                dataCanvas.style.marginTop = "-10px";
             }
         }
 
@@ -681,7 +683,7 @@ function loadRDSLogger() {
             let ps = "";
             let stationid = "";
 
-            station = Screen === 'ultrasmall' ? truncateString(padRightWithSpaces(data.station, 19), 19) : Screen === 'small' ? truncateString(padRightWithSpaces(data.station, 23), 23) : truncateString(padRightWithSpaces(data.station, 24), 24);
+            station = Screen === 'ultrasmall' ? truncateString(padRightWithSpaces(data.station, 19), 19) : Screen === 'small' ? truncateString(padRightWithSpaces(data.station, 23), 23) : truncateString(padRightWithSpaces(data.station, 25), 25);
             city = Screen === 'ultrasmall' ? truncateString(padRightWithSpaces(data.city, 15), 15) : Screen === 'small' ? truncateString(padRightWithSpaces(data.city, 19), 19) : truncateString(padRightWithSpaces(data.city, 21), 21);
             itu = truncateString(padLeftWithSpaces(data.itu, 3), 3);
             pol = truncateString(data.pol, 1);
@@ -738,8 +740,7 @@ function loadRDSLogger() {
                 const newOutputDiv = document.createElement("div");
                 newOutputDiv.style.whiteSpace = "pre-wrap";
                 newOutputDiv.style.fontSize = "16px";
-                newOutputDiv.style.marginBottom = "-4px";
-				newOutputDiv.style.marginLeft = "-5px";
+                newOutputDiv.style.marginBottom = "-1px";
                 newOutputDiv.style.padding = "0 10px";
                 let lastOutputArray;
 
@@ -1251,7 +1252,6 @@ function loadRDSLogger() {
 
 						const buttonObserver = new MutationObserver(() => {
 							const $pluginButton = $(`#${buttonId}`);
-							$pluginButton.addClass("hide-phone bg-color-2");
 							if ($pluginButton.length > 0) {
 								$pluginButton.on('click', function() {
 									// Code to execute on click
@@ -1297,104 +1297,93 @@ function loadRDSLogger() {
             }
         }
 
-async function downloadDataCSV() {
-    const now = new Date();
-    const currentDate = formatDate(now);
-    const currentTime = formatTime(now);
-    const filename = `RDS-LOGGER_${currentDate}_${currentTime}.csv`;
+        async function downloadDataCSV() {
+            const now = new Date();
+            const currentDate = formatDate(now);
+            const currentTime = formatTime(now);
+            const filename = `RDS-LOGGER_${currentDate}_${currentTime}.csv`;
 
-    const filterState = getFilterStateFromCookie().state;
-    const scannerState = getScannerStateFromCookie().state;
+            const filterState = getFilterStateFromCookie().state;
+            const scannerState = getScannerStateFromCookie().state;
 
-    if (scannerState) {
-        // Build base URL (current domain and port)
-        const currentDomain = window.location.hostname;
-        const currentPort = window.location.port ? `:${window.location.port}` : '';
-        const baseUrl = `${window.location.protocol}//${currentDomain}${currentPort}`;
+            if (scannerState) {
+                const baseUrl = window.location.origin + '/logs/';
 
-        // URL from which the CSV filename will be read
-        const csvFileUrl = `${baseUrl}/logs/CSVfilename`;
+                // Parse the current date and calculate the previous date
+                const currentDateFormatted = new Date(currentDate);
+                const previousDateFormatted = new Date(currentDateFormatted);
+                previousDateFormatted.setDate(currentDateFormatted.getDate() - 1);
 
-        try {
-            // Fetch the CSV filename from the URL
-            const response = await fetch(csvFileUrl);
-            if (!response.ok) {
-                // If the file does not exist, show a toast with error message
-                sendToast(
-                    'error important', 
-                    'RDS Logger', 
-                    'Scanner CSV logging is disabled!', 
-                    false,
-                    false
-                );
-                return;
+                // Format dates as strings in the format YYYY-MM-DD
+                const formattedCurrentDate = currentDateFormatted.toISOString().split('T')[0];
+                const formattedPreviousDate = previousDateFormatted.toISOString().split('T')[0];
+
+                // Create file names based on the presence of filterState
+                const fileNameCurrent = filterState ? `SCANNER_${formattedCurrentDate}_filtered.csv` : `SCANNER_${formattedCurrentDate}.csv`;
+                const fileNamePrevious = filterState ? `SCANNER_${formattedPreviousDate}_filtered.csv` : `SCANNER_${formattedPreviousDate}.csv`;
+
+                // Construct URLs for both current and previous date files
+                const fileUrlCurrent = baseUrl + fileNameCurrent;
+                const fileUrlPrevious = baseUrl + fileNamePrevious;
+
+                // Check if the file for the current date exists
+                const fileExistsCurrent = await checkFileExists(fileUrlCurrent);
+                if (fileExistsCurrent) {
+                    window.open(fileUrlCurrent, '_blank');
+                    return;
+                } else {
+                    // If the current date file doesn't exist, check for the previous date file
+                    const fileExistsPrevious = await checkFileExists(fileUrlPrevious);
+                    if (fileExistsPrevious) {
+                        window.open(fileUrlPrevious, '_blank');
+                        return;
+                    } else {
+                        // If neither file exists, alert the user
+                        alert('File does not exist for current or previous date: ' + fileUrlCurrent + ' or ' + fileUrlPrevious);
+                        return;
+                    }
+                }
             }
-            const fileNameContent = await response.text();
-            const trimmedContent = fileNameContent.trim();
 
-            // Check if "NoFileName" was returned
-            if (trimmedContent === "NoFileName") {
-                sendToast(
-                    'warning',
-                    'RDS Logger',
-                    'No Scanner CSV Logfile currently available!',
-                    false,
-                    false
-                );
-                return;
-            } else {
-                // Build full URL of the CSV file based on the read filename
-                const fileUrl = `${baseUrl}/logs/${trimmedContent}`;
-                window.open(fileUrl, '_blank');
-                return;
+            // File does not exist, proceed to generate the CSV content
+            try {
+                // Initialize CSV data with headers and metadata
+                let allData = `"${ServerName}"\n"${ServerDescription.replace(/\n/g, ". ")}"\n`;
+                allData += filterState ? `RDS-LOGGER [FILTER MODE] ${currentDate} ${currentTime}\n\n` : `RDS-LOGGER ${currentDate} ${currentTime}\n\n`;
+
+                allData += UTCtime
+                    ? 'date;time(utc);freq;pi;ps;name;city;itu;pol;erp;dist;az;id\n'
+                    : 'date;time;freq;pi;ps;name;city;itu;pol;erp;dist;az;id\n';
+
+                // Determine which data array to use based on FilterState
+                const dataToUse = filterState ? FilteredlogDataArray : logDataArray;
+
+                // Process each line and append it to allData
+                dataToUse.forEach(line => {
+                    // Directly replace delimiters without conditional formatting
+                    const formattedLine = line.replace(/\s*\|\s*/g, ";");
+                    allData += formattedLine + '\n';
+                });
+
+                // Create a Blob from the CSV data
+                const blob = new Blob([allData], { type: "text/csv" });
+
+                // Handle download for different browsers
+                if (window.navigator.msSaveOrOpenBlob) {
+                    window.navigator.msSaveOrOpenBlob(blob, filename);
+                } else {
+                    const link = document.createElement("a");
+                    link.href = window.URL.createObjectURL(blob);
+                    link.download = filename;
+                    document.body.appendChild(link); // Append to body to ensure compatibility
+                    link.click();
+                    document.body.removeChild(link); // Clean up
+                    window.URL.revokeObjectURL(link.href);
+                }
+            } catch (error) {
+                console.error('Error in downloadDataCSV:', error);
             }
-        } catch (error) {
-            console.error('Error in downloadDataCSV:', error);
         }
-    }
-
-    // If scannerState is false, proceed to generate the CSV content
-    try {
-        // Initialize CSV data with headers and metadata
-        let allData = `"${ServerName}"\n"${ServerDescription.replace(/\n/g, ". ")}"\n`;
-        allData += filterState 
-            ? `RDS-LOGGER [FILTER MODE] ${currentDate} ${currentTime}\n\n` 
-            : `RDS-LOGGER ${currentDate} ${currentTime}\n\n`;
-
-        allData += UTCtime
-            ? 'date;time(utc);freq;pi;ps;name;city;itu;pol;erp;dist;az;id\n'
-            : 'date;time;freq;pi;ps;name;city;itu;pol;erp;dist;az;id\n';
-
-        // Determine which data array to use based on filterState
-        const dataToUse = filterState ? FilteredlogDataArray : logDataArray;
-
-        // Process each line and append it to allData
-        dataToUse.forEach(line => {
-            // Directly replace delimiters without conditional formatting
-            const formattedLine = line.replace(/\s*\|\s*/g, ";");
-            allData += formattedLine + '\n';
-        });
-
-        // Create a Blob from the CSV data
-        const blob = new Blob([allData], { type: "text/csv" });
-
-        // Handle download for different browsers
-        if (window.navigator.msSaveOrOpenBlob) {
-            window.navigator.msSaveOrOpenBlob(blob, filename);
-        } else {
-            const link = document.createElement("a");
-            link.href = window.URL.createObjectURL(blob);
-            link.download = filename;
-            document.body.appendChild(link); // Append to body to ensure compatibility
-            link.click();
-            document.body.removeChild(link); // Clean up
-            window.URL.revokeObjectURL(link.href);
-        }
-    } catch (error) {
-        console.error('Error in downloadDataCSV:', error);
-    }
-}
-
 
         // Cache for API responses
         const apiCache = {};
