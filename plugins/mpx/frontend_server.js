@@ -4,6 +4,7 @@ const api = require('../../server/plugins_api')
 const helpers = require('../../server/helpers')
 const { logInfo, logError } = require('../../server/console')
 const { Analyser } = require('./analyser')
+const { meter } = require('./levels')
 
 const EVERY = 50            // ms between frames (20 a second, as in SI-webserver): about 23 kB/s. A serial port at 115200 baud
                             // carries half of that, and the tuner then sends as many frames as fit
@@ -22,6 +23,11 @@ function send(msg) {
   for (const ws of watchers) if (ws.readyState === ws.OPEN && ws.bufferedAmount < BACKLOG_MAX) ws.send(data)
 }
 const analyser = new Analyser(values => send({ type: 'mpx', ...values }))
+
+// left and right of the graph in the page; without the audio module of the webserver all the rest still works
+let followAudio = () => {}
+try { followAudio = meter(require('../../server/stream/3las.server'), (l, r, s, d) => send({ type: 'lr', l, r, s, d })) }
+catch (e) { logError(`[MPX analyser] No audio levels: ${e.message}`) }
 
 // ---- the tuner ----
 let commandAt = -Infinity, frameAt = -Infinity
@@ -44,6 +50,7 @@ function watch(ws, on) {
   const before = watchers.size
   if (on) watchers.add(ws); else watchers.delete(ws)
   if (!before === !watchers.size) return
+  followAudio(watchers.size > 0)
   analyser.reset()
   frameAt = now()
   command()
